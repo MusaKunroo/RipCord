@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RipCord | Crystal Clear Voice</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <div id="login-overlay" class="overlay">
+        <div class="login-card glass-container">
+            <h2>Identify Yourself</h2>
+            <div class="avatar-upload">
+                <div id="avatar-preview" class="avatar-circle"></div>
+                <input type="file" id="pfp-input" accept="image/*" hidden>
+                <button id="pfp-btn" class="btn btn-secondary">Upload Avatar</button>
+            </div>
+            <input type="text" id="username-input" placeholder="Your Name" maxlength="20">
+            <button id="join-btn" class="btn btn-primary">Join RipCord</button>
+        </div>
+    </div>
+
+    <div id="chat-modal" class="overlay" style="display: none; opacity: 0;">
+        <div class="chat-container glass-container">
+            <div class="chat-header">
+                <div class="user-info">
+                    <div id="chat-avatar" class="avatar-circle small"></div>
+                    <h3 id="chat-with-name">Chatting with...</h3>
+                </div>
+                <button id="close-chat" class="btn-icon">&times;</button>
+            </div>
+            <div id="chat-messages" class="message-list"></div>
+            <div class="chat-input-area">
+                <input type="text" id="chat-input" placeholder="Type a message..." autocomplete="off">
+                <button id="send-btn" class="btn btn-primary">Send</button>
+            </div>
+        </div>
+    </div>
+
+    <main class="glass-container">
+        <header>
+            <h1>RipCord</h1>
+            <p class="subtitle">Ultra-Fidelity Voice Relay</p>
+        </header>
+
+        <section class="status-panel">
+            <div id="connection-status" class="status-indicator offline">
+                <span class="dot"></span>
+                <span class="label">Disconnected</span>
+            </div>
+        </section>
+
+        <section id="participants-grid" class="visualizer-grid">
+            <div class="user-card local" id="local-card">
+                <div class="user-info">
+                    <div class="avatar-circle small" id="local-avatar"></div>
+                    <h3 id="local-username">You</h3>
+                </div>
+                <canvas id="local-visualizer"></canvas>
+            </div>
+            <!-- Remote participants injected here -->
+        </section>
+
+        <footer>
+            <p>Direct Peer-to-Peer • Uncompressed Opus</p>
+        </footer>
+    </main>
+
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="client.js"></script>
+</body>
+</html>

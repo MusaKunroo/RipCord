@@ -16,66 +16,152 @@
         <div class="blob blob-3"></div>
     </div>
 
+    <!-- Login Overlay -->
     <div id="login-overlay" class="overlay">
-        <div class="login-card glass-container">
+        <div class="login-card">
             <h2>Identify Yourself</h2>
-            <div class="avatar-upload">
-                <div id="avatar-preview" class="avatar-circle"></div>
-                <input type="file" id="pfp-input" accept="image/*" hidden>
-                <button id="pfp-btn" class="btn btn-secondary">Upload Avatar</button>
+            <div id="avatar-preview" class="avatar-circle">
+                <span id="upload-hint">Upload Avatar</span>
             </div>
-            <input type="text" id="username-input" placeholder="Your Name" maxlength="20">
+            <input type="file" id="pfp-input" accept="image/*" hidden>
+            <input type="text" id="username-input" placeholder="Your Name" maxlength="20" autocomplete="off">
+            <label class="checkbox-container">
+                <input type="checkbox" id="remember-me" checked>
+                <span class="checkmark"></span>
+                Remember Me
+            </label>
             <button id="join-btn" class="btn btn-primary">Join RipCord</button>
         </div>
     </div>
 
-    <div id="chat-modal" class="overlay" style="display: none; opacity: 0;">
-        <div class="chat-container glass-container">
-            <div class="chat-header">
-                <div class="user-info">
-                    <div id="chat-avatar" class="avatar-circle small"></div>
-                    <h3 id="chat-with-name">Chatting with...</h3>
+    <!-- Mobile Backdrop -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop" style="display: none;"></div>
+
+    <!-- App Layout -->
+    <div class="app-layout">
+        <aside class="sidebar">
+            <header class="sidebar-header">
+                <h1>RipCord</h1>
+            </header>
+            
+            <nav class="channels-container">
+                <div class="channel-group">
+                    <span class="group-label">Voice Channels</span>
+                    <div class="channel-item" id="btn-lounge-toggle">
+                        <span class="channel-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+                        </span>
+                        <span class="channel-name">Lounge</span>
+                        <span id="lounge-caret" class="caret">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </span>
+                    </div>
+                    <div id="lounge-user-list" class="sidebar-sublist"></div>
                 </div>
-                <button id="close-chat" class="btn-icon">&times;</button>
+
+                <div class="channel-group">
+                    <span class="group-label">Text Channels</span>
+                    <div class="channel-item active" id="btn-general">
+                        <span class="channel-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"></line><line x1="4" y1="15" x2="20" y2="15"></line><line x1="10" y1="3" x2="8" y2="21"></line><line x1="16" y1="3" x2="14" y2="21"></line></svg>
+                        </span>
+                        <span class="channel-name">general</span>
+                        <span id="unread-badge" class="unread-badge" style="display: none;">0</span>
+                    </div>
+                </div>
+
+                <div class="channel-group">
+                    <span class="group-label">Direct Messages</span>
+                    <div id="dm-list" class="sidebar-sublist active">
+                        <!-- DM items injected here -->
+                    </div>
+                </div>
+            </nav>
+
+            <div id="voice-status-bar" class="voice-status-bar" style="display: none;">
+                <div class="status-left">
+                    <div class="live-indicator"></div>
+                    <span>Voice Connected / Lounge</span>
+                </div>
+                <button id="btn-quick-disconnect" class="btn-icon-small">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
             </div>
-            <div id="chat-messages" class="message-list"></div>
-            <div class="chat-input-area">
-                <input type="text" id="chat-input" placeholder="Type a message..." autocomplete="off">
-                <button id="send-btn" class="btn btn-primary">Send</button>
+
+            <div class="user-bar">
+                <div class="user-bar-info" id="btn-edit-profile" title="Click to edit profile">
+                    <div class="avatar-circle small" id="local-avatar-bar"></div>
+                    <div class="user-text">
+                        <span id="local-username-bar" class="username">You</span>
+                        <span class="user-status">Online</span>
+                    </div>
+                </div>
+                <div class="user-controls">
+                    <button class="btn-icon" id="btn-mute" title="Mute">
+                        <svg id="icon-mic" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+                    </button>
+                    <button class="btn-icon" id="btn-deafen" title="Deafen">
+                        <svg id="icon-headset" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
+                    </button>
+                    <button class="btn-icon" id="btn-disconnect" title="Disconnect Voice">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path><line x1="23" y1="1" x2="1" y2="23"></line></svg>
+                    </button>
+                </div>
             </div>
-        </div>
+        </aside>
+
+        <main class="content-area">
+            <!-- Chat View -->
+            <div id="chat-view" class="view-panel">
+                <div class="view-header">
+                    <button class="mobile-menu-btn" id="mobile-menu-chat">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+                    </button>
+                    <span class="header-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"></line><line x1="4" y1="15" x2="20" y2="15"></line><line x1="10" y1="3" x2="8" y2="21"></line><line x1="16" y1="3" x2="14" y2="21"></line></svg>
+                    </span>
+                    <h2 id="chat-header-title">general</h2>
+                </div>
+                <div id="global-messages" class="message-list"></div>
+                <div class="chat-input-area">
+                    <div class="chat-input-row">
+                        <div class="input-wrapper">
+                            <button id="btn-attach" class="btn-icon" title="Upload File">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            </button>
+                            <input type="file" id="chat-file-input" hidden>
+                            <input type="text" id="global-chat-input" placeholder="Message #general" autocomplete="off">
+                        </div>
+                        <button id="global-send-btn" class="send-btn">Send</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Voice View -->
+            <div id="voice-view" class="view-panel" style="display: none;">
+                <div class="view-header">
+                    <button class="mobile-menu-btn" id="mobile-menu-voice">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+                    </button>
+                    <span class="header-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+                    </span>
+                    <h2>Lounge</h2>
+                </div>
+                <section id="participants-grid" class="visualizer-grid">
+                    <div class="user-card local" id="local-card">
+                        <div class="user-info">
+                            <div class="avatar-circle small" id="local-avatar"></div>
+                            <h3 id="local-username">You</h3>
+                        </div>
+                        <canvas id="local-visualizer"></canvas>
+                    </div>
+                </section>
+            </div>
+        </main>
     </div>
 
-    <main class="glass-container">
-        <header>
-            <h1>RipCord</h1>
-            <p class="subtitle">Ultra-Fidelity Voice Relay</p>
-        </header>
-
-        <section class="status-panel">
-            <div id="connection-status" class="status-indicator offline">
-                <span class="dot"></span>
-                <span class="label">Disconnected</span>
-            </div>
-        </section>
-
-        <section id="participants-grid" class="visualizer-grid">
-            <div class="user-card local" id="local-card">
-                <div class="user-info">
-                    <div class="avatar-circle small" id="local-avatar"></div>
-                    <h3 id="local-username">You</h3>
-                </div>
-                <canvas id="local-visualizer"></canvas>
-            </div>
-            <!-- Remote participants injected here -->
-        </section>
-
-        <footer>
-            <p>Direct Peer-to-Peer • Uncompressed Opus</p>
-        </footer>
-    </main>
-
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <script src="client.js"></script>
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>

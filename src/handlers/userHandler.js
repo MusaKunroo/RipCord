@@ -1,0 +1,79 @@
+const store = require('../store');
+
+module.exports = (io, socket) => {
+    socket.on('join', (data) => {
+        const roomName = data.room || 'main';
+        const profile = data.profile || { username: 'Anonymous', pfp: null, userId: 'anon' };
+        const userId = profile.userId || socket.id;
+        
+        socket.join(roomName);
+        if (!store.rooms[roomName]) store.rooms[roomName] = [];
+        
+        // Ghost session fix: Disconnect old socket if it exists
+        const oldSession = store.rooms[roomName].find(u => u.userId === userId);
+        if (oldSession && oldSession.socketId !== socket.id) {
+            const oldSocket = io.sockets.sockets.get(oldSession.socketId);
+            if (oldSocket) oldSocket.disconnect(true);
+        }
+
+        store.rooms[roomName] = store.rooms[roomName].filter(u => u.userId !== userId);
+        
+        store.rooms[roomName].push({ 
+            socketId: socket.id, 
+            userId: userId, 
+            profile, 
+            inVoice: false, 
+            settings: { mute: false, deafen: false },
+            publicKey: null
+        });
+
+        socket.emit('message-history', store.messageHistory);
+        socket.emit('current-users', store.rooms[roomName]);
+        
+        socket.to(roomName).emit('user-joined', { 
+            socketId: socket.id, 
+            userId: userId, 
+            profile: profile, 
+            inVoice: false,
+            settings: { mute: false, deafen: false }
+        });
+    });
+
+    socket.on('user-settings-update', (data) => {
+        const roomName = data.room || 'main';
+        if (store.rooms[roomName]) {
+            const user = store.rooms[roomName].find(u => u.socketId === socket.id);
+            if (user) {
+                user.settings = { ...user.settings, ...data.settings };
+                io.to(roomName).emit('user-settings-update', { 
+                    userId: user.userId, 
+                    settings: user.settings 
+                });
+            }
+        }
+    });
+
+    socket.on('public-key-update', (data) => {
+        const roomName = data.room || 'main';
+        if (store.rooms[roomName]) {
+            const user = store.rooms[roomName].find(u => u.socketId === socket.id);
+            if (user) {
+                user.publicKey = data.publicKey;
+                socket.to(roomName).emit('public-key-update', { 
+                    userId: user.userId, 
+                    publicKey: data.publicKey 
+                });
+            }
+        }
+    });
+
+    socket.on('disconnect', () => {
+        for (const roomName in store.rooms) {
+            const user = store.rooms[roomName].find(u => u.socketId === socket.id);
+            if (user) {
+                store.rooms[roomName] = store.rooms[roomName].filter(u => u.socketId !== socket.id);
+                socket.to(roomName).emit('user-left', { socketId: socket.id, userId: user.userId });
+            }
+        }
+    });
+};

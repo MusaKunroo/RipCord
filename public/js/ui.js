@@ -83,11 +83,20 @@ export function updateLoungePreview() {
     if (!dom.loungeUserList) return;
     dom.loungeUserList.innerHTML = '';
 
+    // Helper to generate status indicators HTML
+    const getStatusIcons = (settings) => {
+        let icons = '';
+        if (settings?.mute) icons += `<div class="status-icon muted" title="Muted">${SVG_MIC_OFF}</div>`;
+        if (settings?.deafen) icons += `<div class="status-icon deafened" title="Deafened">${SVG_HEADPHONES_OFF}</div>`;
+        return icons;
+    };
+
     // Include the local user if they're in voice
     if (state.isVoiceConnected) {
         const selfDiv = document.createElement('div');
         selfDiv.className = 'sub-item';
-        selfDiv.innerHTML = `<div class="status-dot"></div><span>${state.myProfile.username} (you)</span>`;
+        const statusIcons = getStatusIcons(state.isMuted ? {mute: true} : state.isDeafened ? {deafen: true} : {});
+        selfDiv.innerHTML = `<div class="status-dot"></div><span>${state.myProfile.username} (you)</span>${statusIcons}`;
         dom.loungeUserList.appendChild(selfDiv);
     }
 
@@ -96,7 +105,17 @@ export function updateLoungePreview() {
         if (u.inVoice) {
             const div = document.createElement('div');
             div.className = 'sub-item';
-            div.innerHTML = `<div class="status-dot"></div><span>${u.profile.username}</span>`;
+            div.style.cursor = 'pointer';
+            const statusIcons = getStatusIcons(u.settings);
+            div.innerHTML = `<div class="status-dot"></div><span>${u.profile.username}</span>${statusIcons}`;
+            div.onclick = (e) => {
+                e.stopPropagation();
+                if (u.userId) {
+                    openDM(u.userId);
+                } else {
+                    console.error("Cannot open DM: userId is missing for user", u);
+                }
+            };
             dom.loungeUserList.appendChild(div);
         }
     });
@@ -137,17 +156,49 @@ export function syncParticipantCard(userId, profile, inVoice, settings) {
     }
 }
 
-export function openDM(userId) {
-    const user = state.knownUsers[userId];
-    if (!user) return;
+export function openDM(userId, fallbackProfile = null) {
+    let user = state.knownUsers[userId];
+    
+    // If the user isn't in knownUsers yet (rare now due to harvesting, but possible), create a skeleton
+    if (!user && fallbackProfile) {
+        state.knownUsers[userId] = {
+            userId: userId,
+            profile: fallbackProfile,
+            messages: [],
+            inVoice: false,
+            settings: { mute: false, deafen: false },
+            publicKey: null,
+            sharedSecret: null
+        };
+        user = state.knownUsers[userId];
+    }
+
+    if (!user) {
+        console.error("Cannot open DM: user not found and no fallback profile provided", userId);
+        return;
+    }
+    
     state.currentView = 'dm:' + userId;
     state.currentDMUserId = userId;
     dom.chatHeaderTitle.textContent = '@' + user.profile.username;
     dom.globalMessages.innerHTML = '';
-    user.messages.forEach(m => appendMessage(m, m.fromUserId === state.myProfile.userId));
+    
+    // Add a welcome message if no history
+    if (user.messages.length === 0) {
+        dom.globalMessages.innerHTML = `
+            <div class="welcome-splash">
+                <h2>Secure DM with ${user.profile.username}</h2>
+                <p>Messages here are end-to-end encrypted. Only you and ${user.profile.username} can read them.</p>
+                ${!user.publicKey ? '<p style="color: var(--text-muted); font-size: 0.8rem;">Note: This user is offline. E2EE will be established when they return.</p>' : ''}
+            </div>
+        `;
+    } else {
+        user.messages.forEach(m => appendMessage(m, m.fromUserId === state.myProfile.userId));
+    }
+    
     dom.btnGeneral.classList.remove('active');
     
-    // Ensure we switch to chat view
+    // Switch to chat view
     dom.chatView.style.display = 'flex';
     dom.voiceView.style.display = 'none';
     
@@ -164,15 +215,20 @@ export function openDM(userId) {
 export function updateDMList() {
     if (!dom.dmList) return;
     dom.dmList.innerHTML = '';
-    Object.keys(state.knownUsers).forEach(uid => {
+    
+    // Get unique list of users who have messages OR are currently being messaged
+    const dmUserIds = new Set(Object.keys(state.knownUsers).filter(uid => {
         const u = state.knownUsers[uid];
-        if (u.messages && u.messages.length > 0) {
-            const div = document.createElement('div');
-            div.className = `sub-item ${state.currentDMUserId === uid ? 'active' : ''}`;
-            div.innerHTML = `<span>@ ${u.profile.username}</span>`;
-            div.onclick = () => openDM(uid);
-            dom.dmList.appendChild(div);
-        }
+        return (u.messages && u.messages.length > 0) || state.currentDMUserId === uid;
+    }));
+
+    Array.from(dmUserIds).forEach(uid => {
+        const u = state.knownUsers[uid];
+        const div = document.createElement('div');
+        div.className = `sub-item ${state.currentDMUserId === uid ? 'active' : ''}`;
+        div.innerHTML = `<span>@ ${u.profile.username}</span>`;
+        div.onclick = () => openDM(uid);
+        dom.dmList.appendChild(div);
     });
 }
 
@@ -191,7 +247,7 @@ export function appendMessage(data, isSent) {
             nameSpan.className = 'message-author';
             nameSpan.style.color = stringToColor(data.profile.username);
             nameSpan.textContent = data.profile.username;
-            nameSpan.onclick = () => openDM(data.profile.userId);
+            nameSpan.onclick = () => openDM(data.profile.userId, data.profile);
             header.appendChild(nameSpan);
         }
         const timeSpan = document.createElement('span');

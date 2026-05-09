@@ -29,6 +29,11 @@ module.exports = (io, socket) => {
 
         socket.emit('message-history', store.messageHistory);
         socket.emit('current-users', store.rooms[roomName]);
+
+        // Persist user and send DM history
+        store.saveUser(userId, profile);
+        const dms = store.getDirectMessages(userId);
+        if (dms.length > 0) socket.emit('direct-message-history', dms);
         
         socket.to(roomName).emit('user-joined', { 
             socketId: socket.id, 
@@ -59,6 +64,7 @@ module.exports = (io, socket) => {
             const user = store.rooms[roomName].find(u => u.socketId === socket.id);
             if (user) {
                 user.publicKey = data.publicKey;
+                store.saveUser(user.userId, user.profile, data.publicKey);
                 socket.to(roomName).emit('public-key-update', { 
                     userId: user.userId, 
                     publicKey: data.publicKey 

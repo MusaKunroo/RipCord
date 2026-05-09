@@ -80,7 +80,7 @@ function closeSidebarOnMobile() {
     }
 }
 
-function switchView(view) {
+async function switchView(view) {
     state.currentView = view;
     if (view === 'chat') {
         dom.chatView.style.display = 'flex'; dom.voiceView.style.display = 'none';
@@ -92,7 +92,7 @@ function switchView(view) {
         dom.chatView.style.display = 'none'; dom.voiceView.style.display = 'flex';
         dom.btnGeneral.classList.remove('active');
         if (!state.isVoiceConnected) {
-            startAudio(socket);
+            await startAudio(socket);
             socket.emit('voice-state-update', { room: state.ROOM, inVoice: true });
             dom.voiceStatusBar.style.display = 'flex';
             updateLoungePreview(); // Update to include self
@@ -182,6 +182,7 @@ dom.btnMute.onclick = () => {
     dom.btnMute.classList.toggle('active', state.isMuted);
     dom.btnMute.innerHTML = state.isMuted ? SVG_MIC_OFF : SVG_MIC;
     dom.btnMute.title = state.isMuted ? 'Unmute' : 'Mute';
+    updateLoungePreview();
     socket.emit('user-settings-update', { room: state.ROOM, settings: { mute: state.isMuted, deafen: state.isDeafened } });
 };
 
@@ -192,6 +193,7 @@ dom.btnDeafen.onclick = () => {
     dom.btnDeafen.innerHTML = state.isDeafened ? SVG_HEADPHONES_OFF : SVG_HEADPHONES;
     dom.btnDeafen.title = state.isDeafened ? 'Undeafen' : 'Deafen';
     setDeafenState(state.isDeafened);
+    updateLoungePreview();
     socket.emit('user-settings-update', { room: state.ROOM, settings: { mute: state.isMuted, deafen: state.isDeafened } });
 };
 
@@ -203,7 +205,13 @@ const toggleSidebar = () => {
     const sidebar = document.querySelector('.sidebar');
     const backdrop = dom.sidebarBackdrop;
     const isOpen = sidebar.classList.toggle('open');
-    backdrop.style.display = isOpen ? 'block' : 'none';
+    if (isOpen) {
+        backdrop.style.display = 'block';
+        backdrop.style.left = '280px';
+    } else {
+        backdrop.style.display = 'none';
+        backdrop.style.left = '0';
+    }
 };
 
 if (dom.mobileMenuChat) dom.mobileMenuChat.onclick = toggleSidebar;

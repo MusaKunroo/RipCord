@@ -10,6 +10,7 @@ export function setupSocketListeners(socket) {
                 // Preserve existing messages when updating
                 const existing = state.knownUsers[u.userId];
                 state.knownUsers[u.userId] = {
+                    userId: u.userId,
                     profile: u.profile,
                     settings: u.settings,
                     publicKey: u.publicKey,
@@ -37,6 +38,7 @@ export function setupSocketListeners(socket) {
             // Preserve existing messages
             const existing = state.knownUsers[data.userId];
             state.knownUsers[data.userId] = {
+                userId: data.userId,
                 profile: data.profile,
                 settings: data.settings,
                 inVoice: data.inVoice,
@@ -78,6 +80,21 @@ export function setupSocketListeners(socket) {
 
     // ─── Chat ───
     socket.on('room-message', (data) => {
+        // Harvest user from message
+        if (data.fromUserId && data.profile && data.fromUserId !== state.myProfile.userId) {
+            if (!state.knownUsers[data.fromUserId]) {
+                state.knownUsers[data.fromUserId] = {
+                    userId: data.fromUserId,
+                    profile: data.profile,
+                    messages: [],
+                    inVoice: false,
+                    settings: { mute: false, deafen: false },
+                    publicKey: null,
+                    sharedSecret: null
+                };
+            }
+        }
+
         if (state.currentView === 'chat') appendMessage(data, data.fromUserId === state.myProfile.userId);
         else if (data.fromUserId !== state.myProfile.userId) {
             state.unreadCount++; dom.unreadBadge.style.display = 'block'; dom.unreadBadge.textContent = state.unreadCount;
@@ -120,12 +137,83 @@ export function setupSocketListeners(socket) {
         }
 
         const msg = { fromUserId: data.fromUserId, profile: user.profile, text, file, timestamp: data.timestamp };
+        
+        // Ensure the sender is in knownUsers (they should be, but just in case)
+        if (!state.knownUsers[data.fromUserId]) {
+            state.knownUsers[data.fromUserId] = { 
+                userId: data.fromUserId, 
+                profile: user.profile, 
+                messages: [], 
+                inVoice: false, 
+                settings: { mute: false, deafen: false } 
+            };
+        }
+
         user.messages.push(msg);
         if (state.currentDMUserId === data.fromUserId) appendMessage(msg, false);
         updateDMList();
     });
 
+    socket.on('direct-message-history', async (history) => {
+        for (const data of history) {
+            const partnerId = data.fromUserId === state.myProfile.userId ? data.toUserId : data.fromUserId;
+            
+            // If we don't know the partner, we can't easily decrypt yet, but we should store it
+            if (!state.knownUsers[partnerId]) {
+                state.knownUsers[partnerId] = { 
+                    userId: partnerId, 
+                    profile: data.profile || { username: 'Unknown User' }, // Fallback
+                    messages: [], 
+                    inVoice: false, 
+                    settings: { mute: false, deafen: false } 
+                };
+            }
+
+            const user = state.knownUsers[partnerId];
+            
+            let text = data.text;
+            let file = data.file;
+
+            // Attempt decryption if shared secret exists
+            if (user.sharedSecret) {
+                if (data.ciphertext) {
+                    try { text = await decrypt(data.ciphertext, data.iv, user.sharedSecret); } catch(e){}
+                }
+                if (data.encryptedFile) {
+                    try { 
+                        const fileStr = await decrypt(data.encryptedFile.ciphertext, data.encryptedFile.iv, user.sharedSecret); 
+                        file = JSON.parse(fileStr);
+                    } catch(e){}
+                }
+            }
+
+            const msg = { fromUserId: data.fromUserId, profile: data.profile, text, file, timestamp: data.timestamp };
+            // Avoid duplicates
+            if (!user.messages.find(m => m.timestamp === msg.timestamp && m.text === msg.text)) {
+                user.messages.push(msg);
+            }
+        }
+        updateDMList();
+    });
+
     socket.on('message-history', (history) => {
+        // Harvest users from history
+        history.forEach(msg => {
+            if (msg.fromUserId && msg.profile && msg.fromUserId !== state.myProfile.userId) {
+                if (!state.knownUsers[msg.fromUserId]) {
+                    state.knownUsers[msg.fromUserId] = {
+                        userId: msg.fromUserId,
+                        profile: msg.profile,
+                        messages: [],
+                        inVoice: false,
+                        settings: { mute: false, deafen: false },
+                        publicKey: null,
+                        sharedSecret: null
+                    };
+                }
+            }
+        });
+
         if (state.currentView === 'chat') {
             dom.globalMessages.innerHTML = '';
             if (history.length === 0) showWelcomeSplash();
@@ -145,6 +233,7 @@ export function setupSocketListeners(socket) {
         if (state.knownUsers[data.userId]) {
             state.knownUsers[data.userId].settings = data.settings;
             syncParticipantCard(data.userId, state.knownUsers[data.userId].profile, state.knownUsers[data.userId].inVoice, data.settings);
+            updateLoungePreview();
         }
     });
 }

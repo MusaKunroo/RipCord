@@ -10,14 +10,23 @@ module.exports = (io, socket) => {
             const recipient = store.rooms[roomName].find(u => u.userId === data.toUserId);
             const sender = store.rooms[roomName].find(u => u.socketId === socket.id);
             if (recipient && sender) {
-                io.to(recipient.socketId).emit('direct-message', {
-                    fromUserId: sender.userId,
+                const dm = store.saveDirectMessage(sender.userId, data.toUserId, {
                     ciphertext: data.ciphertext || null,
                     iv: data.iv || null,
                     text: data.text || null,
                     file: data.file || null,
-                    encryptedFile: data.encryptedFile || null,
-                    timestamp: Date.now()
+                    encryptedFile: data.encryptedFile || null
+                });
+
+                io.to(recipient.socketId).emit('direct-message', dm);
+            } else if (sender) {
+                // Save for offline recipient
+                store.saveDirectMessage(sender.userId, data.toUserId, {
+                    ciphertext: data.ciphertext || null,
+                    iv: data.iv || null,
+                    text: data.text || null,
+                    file: data.file || null,
+                    encryptedFile: data.encryptedFile || null
                 });
             }
         }

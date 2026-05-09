@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { dom } from './ui.js';
+import { dom, updateLoungePreview } from './ui.js';
 
 const ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -168,8 +168,20 @@ export function disconnectVoice(socket) {
         state.localStream = null;
     }
 
+    // Remove local card from voice view
+    const localCard = document.getElementById('local-card');
+    if (localCard) localCard.remove();
+    
+    // Clear local visualizer
+    const localViz = document.getElementById('local-visualizer');
+    if (localViz) {
+        const ctx = localViz.getContext('2d');
+        ctx.clearRect(0, 0, localViz.width, localViz.height);
+    }
+
     dom.voiceStatusBar.style.display = 'none';
     socket.emit('voice-state-update', { room: state.ROOM, inVoice: false });
+    updateLoungePreview();
 }
 
 export function setDeafenState(deafened) {

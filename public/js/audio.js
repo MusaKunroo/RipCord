@@ -8,10 +8,17 @@ const ICE_SERVERS = [
 
 export async function startAudio(socket) {
     try {
-        state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!state.localStream) {
+            state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         setupVisualizer(state.localStream, dom.localVisualizer);
         state.isVoiceConnected = true;
         state.localStream.getAudioTracks().forEach(track => track.enabled = !state.isMuted);
+
+        // Resume AudioContext on user gesture
+        if (state.audioContext && state.audioContext.state === 'suspended') {
+            await state.audioContext.resume();
+        }
     } catch (err) {
         console.error('Failed to get microphone:', err);
         alert('Microphone access is required for voice chat.');
@@ -21,10 +28,12 @@ export async function startAudio(socket) {
 export function createPeerConnection(socket, targetSocketId, userId) {
     // Don't create duplicates
     if (state.peerConnections[targetSocketId]) {
-        state.peerConnections[targetSocketId].close();
+        return state.peerConnections[targetSocketId];
     }
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    pc.makingOffer = false;
+    pc.ignoreOffer = false;
 
     // Add local audio tracks to the connection
     if (state.localStream) {
@@ -37,6 +46,13 @@ export function createPeerConnection(socket, targetSocketId, userId) {
     pc.ontrack = (event) => {
         const remoteStream = event.streams[0];
         if (!remoteStream) return;
+
+        console.log(`Received remote track from ${targetSocketId}`);
+
+        // Resume AudioContext on first remote track to ensure visualizers/audio work
+        if (state.audioContext && state.audioContext.state === 'suspended') {
+            state.audioContext.resume().catch(e => console.error("Failed to resume AudioContext on track:", e));
+        }
 
         // Remove old audio element if it exists
         if (state.remoteAudios[targetSocketId]) {
@@ -53,12 +69,19 @@ export function createPeerConnection(socket, targetSocketId, userId) {
         state.remoteAudios[targetSocketId] = audio;
 
         // Wire up the visualizer for this remote user's canvas
-        if (userId) {
-            const canvas = document.getElementById(`viz-${userId}`);
-            if (canvas) {
-                setupVisualizer(remoteStream, canvas);
+        // We retry a few times in case the DOM hasn't caught up
+        const trySetupVisualizer = (retries = 5) => {
+            const id = userId || findUserIdBySocketId(targetSocketId);
+            if (id) {
+                const canvas = document.getElementById(`viz-${id}`);
+                if (canvas) {
+                    setupVisualizer(remoteStream, canvas);
+                    return;
+                }
             }
-        }
+            if (retries > 0) setTimeout(() => trySetupVisualizer(retries - 1), 200);
+        };
+        trySetupVisualizer();
     };
 
     // Relay ICE candidates to the remote peer via server
@@ -77,36 +100,53 @@ export function createPeerConnection(socket, targetSocketId, userId) {
         }
     };
 
+    pc.onnegotiationneeded = async () => {
+        try {
+            pc.makingOffer = true;
+            await pc.setLocalDescription();
+            socket.emit('offer', {
+                targetId: targetSocketId,
+                sdp: pc.localDescription,
+                profile: state.myProfile
+            });
+        } catch (err) {
+            console.error('Negotiation failed:', err);
+        } finally {
+            pc.makingOffer = false;
+        }
+    };
+
     state.peerConnections[targetSocketId] = pc;
     return pc;
 }
 
 export async function initiateCall(socket, targetSocketId, userId) {
-    const pc = createPeerConnection(socket, targetSocketId, userId);
-    try {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        socket.emit('offer', {
-            targetId: targetSocketId,
-            sdp: offer,
-            profile: state.myProfile
-        });
-    } catch (err) {
-        console.error('Failed to create offer:', err);
-    }
+    createPeerConnection(socket, targetSocketId, userId);
+    // Negotiation needed will trigger the offer if impolite
 }
 
 export async function handleOffer(socket, data) {
-    // Look up the userId from the fromId (socketId)
     const userId = findUserIdBySocketId(data.fromId);
     const pc = createPeerConnection(socket, data.fromId, userId);
+    const isPolite = socket.id < data.fromId;
+
     try {
+        const offerCollision = (pc.makingOffer || pc.signalingState !== 'stable');
+        pc.ignoreOffer = !isPolite && offerCollision;
+        if (pc.ignoreOffer) {
+            console.log('Ignoring offer collision as impolite peer');
+            return;
+        }
+
+        if (offerCollision) {
+            await pc.setLocalDescription({ type: 'rollback' });
+        }
+
         await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
+        await pc.setLocalDescription(await pc.createAnswer());
         socket.emit('answer', {
             targetId: data.fromId,
-            sdp: answer,
+            sdp: pc.localDescription,
             profile: state.myProfile
         });
     } catch (err) {
@@ -131,7 +171,9 @@ export async function handleCandidate(data) {
         try {
             await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
         } catch (err) {
-            console.error('Failed to add ICE candidate:', err);
+            if (!pc.ignoreOffer) {
+                console.error('Failed to add ICE candidate:', err);
+            }
         }
     }
 }
@@ -143,7 +185,7 @@ function findUserIdBySocketId(socketId) {
     return null;
 }
 
-function cleanupPeer(socketId) {
+export function cleanupPeer(socketId) {
     if (state.peerConnections[socketId]) {
         state.peerConnections[socketId].close();
         delete state.peerConnections[socketId];
@@ -168,9 +210,9 @@ export function disconnectVoice(socket) {
         state.localStream = null;
     }
 
-    // Remove local card from voice view
+    // Hide local card
     const localCard = document.getElementById('local-card');
-    if (localCard) localCard.remove();
+    if (localCard) localCard.style.display = 'none';
     
     // Clear local visualizer
     const localViz = document.getElementById('local-visualizer');
@@ -192,16 +234,34 @@ export function setDeafenState(deafened) {
 
 export function setupVisualizer(stream, canvas) {
     if (!canvas) return;
-    if (!state.audioContext) state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    
+    // Ensure AudioContext exists
+    if (!state.audioContext) {
+        state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    
+    // Ensure AudioContext is active
+    if (state.audioContext.state === 'suspended') {
+        state.audioContext.resume().catch(e => console.error("Failed to resume AudioContext in visualizer:", e));
+    }
+
+    if (canvas.__source) canvas.__source.disconnect();
+    if (canvas.__analyser) canvas.__analyser.disconnect();
     const source = state.audioContext.createMediaStreamSource(stream);
     const analyser = state.audioContext.createAnalyser();
+    canvas.__source = source;
+    canvas.__analyser = analyser;
     analyser.fftSize = 128;
     source.connect(analyser);
     const bufferLength = analyser.frequencyBinCount;
     const dataArray = new Uint8Array(bufferLength);
     const ctx = canvas.getContext('2d');
     function draw() {
-        if (!document.getElementById(canvas.id)) return;
+        if (!document.getElementById(canvas.id) || !state.isVoiceConnected) {
+            source.disconnect();
+            analyser.disconnect();
+            return;
+        }
         requestAnimationFrame(draw);
         analyser.getByteFrequencyData(dataArray);
         ctx.clearRect(0, 0, canvas.width, canvas.height);

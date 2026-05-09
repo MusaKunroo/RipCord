@@ -1,4 +1,4 @@
-import { stringToColor, formatTime, linkify, formatBytes } from './utils.js';
+import { stringToColor, formatTime, linkify, formatBytes, escapeHtml } from './utils.js';
 import { state } from './state.js';
 
 // SVG Constants
@@ -95,8 +95,8 @@ export function updateLoungePreview() {
     if (state.isVoiceConnected) {
         const selfDiv = document.createElement('div');
         selfDiv.className = 'sub-item';
-        const statusIcons = getStatusIcons(state.isMuted ? {mute: true} : state.isDeafened ? {deafen: true} : {});
-        selfDiv.innerHTML = `<div class="status-dot"></div><span>${state.myProfile.username} (you)</span>${statusIcons}`;
+        const statusIcons = getStatusIcons({ mute: state.isMuted, deafen: state.isDeafened });
+        selfDiv.innerHTML = `<div class="status-dot"></div><span>${escapeHtml(state.myProfile.username)} (you)</span>${statusIcons}`;
         dom.loungeUserList.appendChild(selfDiv);
     }
 
@@ -107,7 +107,7 @@ export function updateLoungePreview() {
             div.className = 'sub-item';
             div.style.cursor = 'pointer';
             const statusIcons = getStatusIcons(u.settings);
-            div.innerHTML = `<div class="status-dot"></div><span>${u.profile.username}</span>${statusIcons}`;
+            div.innerHTML = `<div class="status-dot"></div><span>${escapeHtml(u.profile.username)}</span>${statusIcons}`;
             div.onclick = (e) => {
                 e.stopPropagation();
                 if (u.userId) {
@@ -133,7 +133,7 @@ export function syncParticipantCard(userId, profile, inVoice, settings) {
             <div class="status-badges" id="badges-${userId}"></div>
             <div class="user-info">
                 <div class="avatar-circle small" id="avatar-${userId}"></div>
-                <h3>${profile.username}</h3>
+                <h3>${escapeHtml(profile.username)}</h3>
             </div>
             <canvas id="viz-${userId}" class="mini-viz"></canvas>
         `;
@@ -226,7 +226,7 @@ export function updateDMList() {
         const u = state.knownUsers[uid];
         const div = document.createElement('div');
         div.className = `sub-item ${state.currentDMUserId === uid ? 'active' : ''}`;
-        div.innerHTML = `<span>@ ${u.profile.username}</span>`;
+        div.innerHTML = `<span>@ ${escapeHtml(u.profile.username)}</span>`;
         div.onclick = () => openDM(uid);
         dom.dmList.appendChild(div);
     });
@@ -256,7 +256,11 @@ export function appendMessage(data, isSent) {
         header.appendChild(timeSpan);
         div.appendChild(header);
     }
-    if (data.text) { const textDiv = document.createElement('div'); textDiv.innerHTML = linkify(data.text); div.appendChild(textDiv); }
+    if (data.text) { 
+        const textDiv = document.createElement('div'); 
+        textDiv.innerHTML = linkify(escapeHtml(data.text)); 
+        div.appendChild(textDiv); 
+    }
     if (data.file) {
         if (data.file.type && data.file.type.startsWith('image/')) {
             const img = document.createElement('img'); img.src = data.file.url || data.file.data; img.className = 'chat-image';

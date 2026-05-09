@@ -59,7 +59,7 @@ async function performJoin() {
         dom.loginOverlay.style.opacity = '0';
         setTimeout(() => dom.loginOverlay.style.display = 'none', 500);
         
-        socket.emit('join', { room: state.ROOM, profile: state.myProfile });
+        socket.emit('join', { room: state.ROOM, profile: state.myProfile, publicKey: pubKey });
         if (pubKey) socket.emit('public-key-update', { room: state.ROOM, publicKey: pubKey });
         
         showWelcomeSplash();
@@ -87,7 +87,6 @@ async function switchView(view) {
         dom.btnGeneral.classList.add('active'); state.currentDMUserId = null;
         dom.chatHeaderTitle.textContent = 'general';
         state.unreadCount = 0; dom.unreadBadge.style.display = 'none';
-        socket.emit('join', { room: state.ROOM, profile: state.myProfile });
     } else if (view === 'voice') {
         dom.chatView.style.display = 'none'; dom.voiceView.style.display = 'flex';
         dom.btnGeneral.classList.remove('active');
@@ -103,9 +102,10 @@ async function switchView(view) {
 dom.btnGeneral.onclick = () => switchView('chat');
 dom.btnLoungeToggle.onclick = () => {
     dom.btnLoungeToggle.classList.toggle('expanded');
-    dom.loungeUserList.style.maxHeight = dom.btnLoungeToggle.classList.contains('expanded') ? '300px' : '0';
+    dom.loungeUserList.style.maxHeight = dom.btnLoungeToggle.classList.contains('expanded') ? '300px' : '0px';
     switchView('voice');
 };
+dom.loungeUserList.style.maxHeight = '0px';
 
 async function sendGlobalMessage(fileData = null) {
     const text = dom.globalChatInput.value.trim();
@@ -117,7 +117,6 @@ async function sendGlobalMessage(fileData = null) {
         if (!target) return;
 
         if (target.sharedSecret) {
-            // E2EE path — also include plaintext as fallback
             let encrypted = { ciphertext: null, iv: null };
             let encryptedFile = null;
 
@@ -129,17 +128,7 @@ async function sendGlobalMessage(fileData = null) {
                 toUserId: targetId,
                 ciphertext: encrypted.ciphertext,
                 iv: encrypted.iv,
-                encryptedFile: encryptedFile,
-                text: text || null,
-                file: fileData || null
-            });
-        } else {
-            // Plaintext fallback
-            socket.emit('direct-message', {
-                room: state.ROOM,
-                toUserId: targetId,
-                text: text || null,
-                file: fileData || null
+                encryptedFile: encryptedFile
             });
         }
 

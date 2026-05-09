@@ -8,7 +8,7 @@ const setupSocket = require('./socket');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-    maxHttpBufferSize: 1e7, // 10MB
+    maxHttpBufferSize: 1e6, // 1MB
     cors: { origin: "*", methods: ["GET", "POST"] }
 });
 

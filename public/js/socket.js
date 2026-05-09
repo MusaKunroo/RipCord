@@ -1,9 +1,23 @@
 import { state } from './state.js';
 import { deriveSecret, decrypt } from './crypto.js';
 import { syncParticipantCard, updateLoungePreview, appendMessage, updateDMList, showWelcomeSplash, dom } from './ui.js';
-import { initiateCall, handleOffer, handleAnswer, handleCandidate } from './audio.js';
+import { initiateCall, handleOffer, handleAnswer, handleCandidate, cleanupPeer } from './audio.js';
 
 export function setupSocketListeners(socket) {
+    socket.on('connect', async () => {
+        if (state.myProfile.username !== 'Anonymous' && dom.loginOverlay.style.display === 'none') {
+            let pubKey = null;
+            if (state.myKeyPair) {
+                const pubKeyRaw = await window.crypto.subtle.exportKey("spki", state.myKeyPair.publicKey);
+                pubKey = btoa(String.fromCharCode(...new Uint8Array(pubKeyRaw)));
+            }
+            socket.emit('join', { room: state.ROOM, profile: state.myProfile, publicKey: pubKey });
+            if (state.isVoiceConnected) {
+                socket.emit('voice-state-update', { room: state.ROOM, inVoice: true });
+            }
+        }
+    });
+
     socket.on('current-users', async (users) => {
         for (const u of users) {
             if (u.userId !== state.myProfile.userId) {
@@ -25,7 +39,7 @@ export function setupSocketListeners(socket) {
                 syncParticipantCard(u.userId, u.profile, u.inVoice, u.settings);
 
                 // If we're in voice and they're in voice, initiate a call
-                if (state.isVoiceConnected && u.inVoice && u.socketId) {
+                if (state.isVoiceConnected && u.inVoice && u.socketId && socket.id < u.socketId) {
                     initiateCall(socket, u.socketId, u.userId);
                 }
             }
@@ -59,7 +73,20 @@ export function setupSocketListeners(socket) {
 
     socket.on('voice-state-update', (data) => {
         if (data.userId !== state.myProfile.userId) {
-            if (state.knownUsers[data.userId]) {
+            if (!state.knownUsers[data.userId]) {
+                state.knownUsers[data.userId] = {
+                    userId: data.userId,
+                    profile: data.profile,
+                    messages: [],
+                    inVoice: data.inVoice,
+                    settings: { mute: false, deafen: false },
+                    publicKey: null,
+                    sharedSecret: null,
+                    socketId: data.socketId
+                };
+            } else {
+                const oldSocketId = state.knownUsers[data.userId].socketId;
+                if (oldSocketId && oldSocketId !== data.socketId) cleanupPeer(oldSocketId);
                 state.knownUsers[data.userId].inVoice = data.inVoice;
                 state.knownUsers[data.userId].socketId = data.socketId;
             }
@@ -67,7 +94,7 @@ export function setupSocketListeners(socket) {
             updateLoungePreview();
 
             // If they joined voice and we're already in voice, initiate a call to them
-            if (data.inVoice && state.isVoiceConnected && data.socketId) {
+            if (data.inVoice && state.isVoiceConnected && data.socketId && socket.id < data.socketId) {
                 initiateCall(socket, data.socketId, data.userId);
             }
         }
@@ -102,33 +129,24 @@ export function setupSocketListeners(socket) {
     });
 
     socket.on('direct-message', async (data) => {
-        const user = state.knownUsers[data.fromUserId];
+        const partnerId = data.fromUserId === state.myProfile.userId ? data.toUserId : data.fromUserId;
+        const user = state.knownUsers[partnerId];
         if (!user) return;
 
         let text = null;
         let file = null;
 
-        // Try E2EE decryption first
         if (data.ciphertext && user.sharedSecret) {
             try {
                 text = await decrypt(data.ciphertext, data.iv, user.sharedSecret);
             } catch (e) { console.error("E2EE text decrypt failed", e); }
         }
-        // Plaintext fallback
-        if (!text && data.text) {
-            text = data.text;
-        }
 
-        // Try E2EE file decryption
         if (data.encryptedFile && user.sharedSecret) {
             try {
                 const fileStr = await decrypt(data.encryptedFile.ciphertext, data.encryptedFile.iv, user.sharedSecret);
                 file = JSON.parse(fileStr);
             } catch (e) { console.error("E2EE file decrypt failed", e); }
-        }
-        // Plaintext file fallback
-        if (!file && data.file) {
-            file = data.file;
         }
 
         if (!text && !file) {
@@ -136,12 +154,12 @@ export function setupSocketListeners(socket) {
             return;
         }
 
-        const msg = { fromUserId: data.fromUserId, profile: user.profile, text, file, timestamp: data.timestamp };
+        const msg = { fromUserId: data.fromUserId, profile: data.profile || user.profile, text, file, timestamp: data.timestamp };
         
         // Ensure the sender is in knownUsers (they should be, but just in case)
-        if (!state.knownUsers[data.fromUserId]) {
-            state.knownUsers[data.fromUserId] = { 
-                userId: data.fromUserId, 
+        if (!state.knownUsers[partnerId]) {
+            state.knownUsers[partnerId] = { 
+                userId: partnerId, 
                 profile: user.profile, 
                 messages: [], 
                 inVoice: false, 
@@ -150,7 +168,7 @@ export function setupSocketListeners(socket) {
         }
 
         user.messages.push(msg);
-        if (state.currentDMUserId === data.fromUserId) appendMessage(msg, false);
+        if (state.currentDMUserId === partnerId) appendMessage(msg, data.fromUserId === state.myProfile.userId);
         updateDMList();
     });
 
@@ -171,10 +189,11 @@ export function setupSocketListeners(socket) {
 
             const user = state.knownUsers[partnerId];
             
-            let text = data.text;
-            let file = data.file;
+            let text = null;
+            let file = null;
 
-            // Attempt decryption if shared secret exists
+            if (data.profile) user.profile = data.profile;
+
             if (user.sharedSecret) {
                 if (data.ciphertext) {
                     try { text = await decrypt(data.ciphertext, data.iv, user.sharedSecret); } catch(e){}
@@ -226,7 +245,10 @@ export function setupSocketListeners(socket) {
             state.knownUsers[data.userId].inVoice = false;
             syncParticipantCard(data.userId, null, false);
             updateLoungePreview();
+            const knownSocketId = state.knownUsers[data.userId].socketId;
+            if (knownSocketId) cleanupPeer(knownSocketId);
         }
+        if (data.socketId) cleanupPeer(data.socketId);
     });
 
     socket.on('user-settings-update', (data) => {

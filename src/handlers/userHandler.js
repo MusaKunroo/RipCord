@@ -1,7 +1,7 @@
 const store = require('../store');
 
 module.exports = (io, socket) => {
-    socket.on('join', (data) => {
+    socket.on('join', async (data) => {
         const roomName = data.room || 'main';
         const profile = data.profile || { username: 'Anonymous', pfp: null, userId: 'anon' };
         const userId = profile.userId || socket.id;
@@ -18,20 +18,22 @@ module.exports = (io, socket) => {
 
         store.rooms[roomName] = store.rooms[roomName].filter(u => u.userId !== userId);
         
+        const publicKey = data.publicKey || store.users[userId]?.publicKey || null;
+
         store.rooms[roomName].push({ 
             socketId: socket.id, 
             userId: userId, 
             profile, 
             inVoice: false, 
             settings: { mute: false, deafen: false },
-            publicKey: null
+            publicKey
         });
 
         socket.emit('message-history', store.messageHistory);
         socket.emit('current-users', store.rooms[roomName]);
 
         // Persist user and send DM history
-        store.saveUser(userId, profile);
+        await store.saveUser(userId, profile);
         const dms = store.getDirectMessages(userId);
         if (dms.length > 0) socket.emit('direct-message-history', dms);
         
@@ -39,8 +41,9 @@ module.exports = (io, socket) => {
             socketId: socket.id, 
             userId: userId, 
             profile: profile, 
-            inVoice: false,
-            settings: { mute: false, deafen: false }
+            inVoice: false, 
+            settings: { mute: false, deafen: false },
+            publicKey
         });
     });
 
@@ -58,13 +61,13 @@ module.exports = (io, socket) => {
         }
     });
 
-    socket.on('public-key-update', (data) => {
+    socket.on('public-key-update', async (data) => {
         const roomName = data.room || 'main';
         if (store.rooms[roomName]) {
             const user = store.rooms[roomName].find(u => u.socketId === socket.id);
             if (user) {
                 user.publicKey = data.publicKey;
-                store.saveUser(user.userId, user.profile, data.publicKey);
+                await store.saveUser(user.userId, user.profile, data.publicKey);
                 socket.to(roomName).emit('public-key-update', { 
                     userId: user.userId, 
                     publicKey: data.publicKey 

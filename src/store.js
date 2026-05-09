@@ -21,27 +21,39 @@ const store = {
     // rooms = { roomName: [{ socketId, userId, profile, inVoice, settings: { mute, deafen }, publicKey }] }
     rooms: {},
 
-    saveMessage: (message) => {
+    saveMessage: async (message) => {
         store.messageHistory.push(message);
         if (store.messageHistory.length > 1000) store.messageHistory.shift();
-        fs.writeFileSync(MESSAGES_FILE, JSON.stringify(store.messageHistory, null, 2));
+        try {
+            await fs.promises.writeFile(MESSAGES_FILE, JSON.stringify(store.messageHistory, null, 2));
+        } catch (err) {
+            console.error("Error saving message history:", err);
+        }
     },
 
-    saveUser: (userId, profile, publicKey) => {
+    saveUser: async (userId, profile, publicKey) => {
         store.users[userId] = { profile, publicKey: publicKey || store.users[userId]?.publicKey || null };
-        fs.writeFileSync(USERS_FILE, JSON.stringify(store.users, null, 2));
+        try {
+            await fs.promises.writeFile(USERS_FILE, JSON.stringify(store.users, null, 2));
+        } catch (err) {
+            console.error("Error saving user:", err);
+        }
     },
 
-    saveDirectMessage: (fromUserId, toUserId, data) => {
+    saveDirectMessage: async (fromUserId, toUserId, data) => {
         if (!store.directMessages[toUserId]) store.directMessages[toUserId] = [];
         if (!store.directMessages[fromUserId]) store.directMessages[fromUserId] = [];
         
-        const dm = { ...data, fromUserId, timestamp: Date.now() };
+        const dm = { ...data, fromUserId, toUserId, timestamp: Date.now() };
         
         store.directMessages[toUserId].push(dm);
         store.directMessages[fromUserId].push(dm);
         
-        fs.writeFileSync(DMS_FILE, JSON.stringify(store.directMessages, null, 2));
+        try {
+            await fs.promises.writeFile(DMS_FILE, JSON.stringify(store.directMessages, null, 2));
+        } catch (err) {
+            console.error("Error saving DM:", err);
+        }
         return dm;
     },
 

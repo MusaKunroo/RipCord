@@ -1,5 +1,24 @@
 export async function initCrypto(state) {
-    state.myKeyPair = await window.crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
+    const saved = localStorage.getItem('ripcord_keys');
+    if (saved) {
+        try {
+            const keys = JSON.parse(saved);
+            const pubKey = await window.crypto.subtle.importKey("jwk", keys.publicKey, { name: "ECDH", namedCurve: "P-256" }, true, []);
+            const privKey = await window.crypto.subtle.importKey("jwk", keys.privateKey, { name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+            state.myKeyPair = { publicKey: pubKey, privateKey: privKey };
+            
+            const pubKeyRaw = await window.crypto.subtle.exportKey("spki", pubKey);
+            return btoa(String.fromCharCode(...new Uint8Array(pubKeyRaw)));
+        } catch (e) {
+            console.warn("Failed to load saved keys, generating new ones", e);
+        }
+    }
+
+    state.myKeyPair = await window.crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+    const pubKeyJWK = await window.crypto.subtle.exportKey("jwk", state.myKeyPair.publicKey);
+    const privKeyJWK = await window.crypto.subtle.exportKey("jwk", state.myKeyPair.privateKey);
+    localStorage.setItem('ripcord_keys', JSON.stringify({ publicKey: pubKeyJWK, privateKey: privKeyJWK }));
+
     const pubKeyRaw = await window.crypto.subtle.exportKey("spki", state.myKeyPair.publicKey);
     return btoa(String.fromCharCode(...new Uint8Array(pubKeyRaw)));
 }
